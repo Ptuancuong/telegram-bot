@@ -38,8 +38,9 @@ Nguồn yêu cầu gốc: `Workflow_tạo_customer_care_bot_đơn_giản.docx`.
     `generate_wishes()` trả `None` ở mọi lỗi (tắt cờ, thiếu key, network, quota,
     output rỗng) → `messages.build_messages` rơi về template. Bot không im lặng.
   - Trên 5 tin T-0 (ngày Tết là cả danh sách khách): `generate_wishes_many()` gộp 10
-    khách/lượt gọi, tách kết quả theo số `[1]`, `[2]`…, bỏ lời chúc không nhắc đúng
-    tên khách. Từ 5 tin trở xuống vẫn gọi lẻ bằng prompt đã chốt.
+    khách/lượt gọi, tách kết quả theo số `[1]`, `[2]`…, chỉ giữ câu gọi khách đúng
+    kiểu "chị Hà" (Gemini thật có lúc gọi nhầm "anh" thành "em", hoặc gọi trống tên).
+    Từ 5 tin trở xuống vẫn gọi lẻ bằng prompt đã chốt.
   - `messages.py`: `build_messages` ưu tiên AI rồi fallback; tách `_template_wishes`
     (Phase 1) + `_wrap_telegram` (đóng khung + escape HTML dùng chung).
   - Cấu hình mới ở `config.py`: `GEMINI_API_KEY`, `GEMINI_MODEL`

@@ -81,7 +81,8 @@ def generate_wishes_many(items: list[tuple[Event, tuple[str, str]]]) -> list[lis
     for start in range(0, len(items), _BATCH_SIZE):
         batch = items[start:start + _BATCH_SIZE]
         try:
-            raw = _call_gemini(_build_batch_prompt(batch), max_tokens=8192, timeout=90)
+            # Thường mất 3–8s; thi thoảng Gemini treo cả phút, khi đó gọi lại nhanh hơn chờ.
+            raw = _call_gemini(_build_batch_prompt(batch), max_tokens=8192, timeout=45)
         except Exception as exc:
             # Đã thử lại mà vẫn lỗi: thôi gọi tiếp, kẻo hết giờ chạy mà chưa gửi được tin nào.
             print(f"[WARN] Gemini lỗi ({type(exc).__name__}: {exc}); dùng template cho phần còn lại.")
@@ -185,7 +186,9 @@ def _build_batch_prompt(batch: list[tuple[Event, tuple[str, str]]]) -> str:
         "- Khách khác nhau thì câu chữ cũng khác nhau, không chép lại nguyên câu.\n"
         "- Mỗi lời chúc dài 1–3 câu, tiếng Việt tự nhiên. Tối đa 1 emoji mỗi câu, "
         "hoặc không cần emoji cũng được.\n"
-        "- Xưng hô đúng theo từng khách, và lời chúc nào cũng nhắc tên khách.\n"
+        "- Xưng hô đúng theo từng khách: lời chúc nào cũng phải gọi khách bằng đúng từ "
+        'đã ghi ở dòng của khách đó, đặt ngay trước tên (ví dụ "chị Hà", "chú Sơn"). '
+        "TUYỆT ĐỐI không gọi trống tên, không đổi sang từ khác.\n"
         "- TUYỆT ĐỐI không dùng markdown, không gạch đầu dòng.\n"
         "- Cách trình bày: với mỗi khách, in một dòng chỉ gồm số của khách trong "
         "ngoặc vuông, ví dụ [1], rồi tới 3 lời chúc của khách đó, ngăn cách nhau "
@@ -253,22 +256,30 @@ def _parse_wishes(text: str) -> list[str]:
 def _parse_batch(text: str, batch: list[tuple[Event, tuple[str, str]]]) -> list[list[str] | None]:
     """Tách kết quả gộp về từng khách theo số [1], [2]… Khách nào thiếu thì None.
 
-    Chỉ giữ lời chúc có nhắc đúng tên khách: lỡ model đánh nhầm số thì thà dùng
-    template còn hơn chúc nhầm tên.
+    Viết cho cả chục người một lượt nên thỉnh thoảng model nhầm khách, nhầm xưng hô
+    hoặc gọi trống tên. Câu nào như vậy thì bỏ, thà dùng template.
     """
     # [\s#*]*: phòng khi model lỡ in đậm hoặc viết số thành tiêu đề markdown.
     parts = re.split(r"^[\s#*]*\[(\d+)\][*:]*", text, flags=re.MULTILINE)
     by_number = {int(number): body for number, body in zip(parts[1::2], parts[2::2])}
 
     result: list[list[str] | None] = []
-    for number, (event, _) in enumerate(batch, start=1):
-        words = _plain(event.customer.get("name", "")).split()
+    for number, (event, (cal, _)) in enumerate(batch, start=1):
         wishes = [
             w for w in _parse_wishes(by_number.get(number, ""))
-            if words and re.search(rf"\b{re.escape(words[-1])}\b", _plain(w))
+            if _calls_customer(w, cal, event.customer.get("name", ""))
         ]
         result.append(wishes if len(wishes) >= 2 else None)
     return result
+
+
+def _calls_customer(wish: str, cal: str, name: object) -> bool:
+    """Lời chúc có gọi khách đúng kiểu "chị Hà", "chị Thu Hà", "chị Nguyễn Thu Hà"?"""
+    words = [re.escape(word) for word in _plain(name).split()]
+    if not words:
+        return False
+    called = rf"\b{_plain(cal)} (?:(?:{'|'.join(words[:-1])}) )*{words[-1]}\b"
+    return re.search(called, _one_line(_plain(wish))) is not None
 
 
 def _plain(value: object) -> str:

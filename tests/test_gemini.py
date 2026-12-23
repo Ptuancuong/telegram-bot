@@ -294,6 +294,29 @@ def test_batch_name_check_uses_whole_words(ai_on):
     assert wishes[NAMES.index("Vũ Hà")] is None
 
 
+@pytest.mark.parametrize("name, cal, wish, kept", [
+    ("Bùi Đình Phong", "anh", "Chúc anh Phong năm mới an khang", True),
+    ("Bùi Đình Phong", "anh", "Kính chúc anh Bùi Đình Phong an khang", True),
+    ("BUI DINH PHONG", "anh", "Chúc anh Đình Phong an khang", True),
+    ("Bùi Đình Phong", "anh", "Chúc mừng năm mới em Đình Phong", False),  # Gemini thật đã viết vậy
+    ("Bùi Đình Phong", "anh", "Chúc Đình Phong năm mới an khang, anh nhé", False),
+    # Tên trùng với từ xưng hô
+    ("Nguyễn Mai Anh", "anh", "Chúc Mai Anh năm mới an khang", False),
+    ("Phạm Anh Tuấn", "anh", "Chúc anh Tuấn năm mới an khang", True),
+    ("Đỗ Thùy Chi", "chị", "Chúc Thùy Chi năm mới an khang", False),
+    ("Hoàng Thị Em", "chị", "Chúc chị Em năm mới an khang", True),
+    ("", "anh", "Chúc anh năm mới an khang", False),
+])
+def test_batch_keeps_only_wishes_that_address_customer_correctly(ai_on, name, cal, wish, kept):
+    items = _items(6) + [(_event(name=name, event_type="tet_duong", year=2027), (cal, "em"))]
+    others = lambda p: _batch_reply(p.split("\n[7]")[0])
+    reply = lambda p: others(p) + "\n[7]\n" + "\n===\n".join([wish] * 3)
+    with patch("src.gemini.requests.post", _post_replying(reply)):
+        wishes = gemini.generate_wishes_many(items)
+    assert wishes[6] == ([wish] * 3 if kept else None)
+    assert all(wishes[:6])
+
+
 def test_batch_customer_missing_from_reply_is_none(ai_on):
     with patch("src.gemini.requests.post", _post_replying(lambda p: _batch_reply(p).split("[7]")[0])):
         wishes = gemini.generate_wishes_many(_items())
