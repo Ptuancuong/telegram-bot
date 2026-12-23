@@ -1,12 +1,13 @@
 """
 Message builder — Phase 1 template + Phase 2 Gemini.
 
-`build_message` ưu tiên gọi Gemini (`gemini.generate_wishes`); nếu AI bị tắt,
+`build_messages` ưu tiên gọi Gemini (`gemini.generate_wishes_many`); nếu AI bị tắt,
 thiếu key hoặc lỗi thì rơi về template cố định của Phase 1. Cả hai nguồn dùng
 chung lớp trình bày Telegram (`_wrap_telegram`).
 
 Public API:
-    build_message(event, salutation) -> str   (Telegram HTML string)
+    build_messages([(event, salutation), ...]) -> list[str]   (Telegram HTML strings)
+    build_message(event, salutation) -> str
 
 Template variables available in each string:
     {cal}        cách gọi khách   (em / anh / chị / chú / cô)
@@ -23,7 +24,7 @@ import html
 import random
 
 from src.events import Event
-from src.gemini import generate_wishes
+from src.gemini import generate_wishes_many
 from src.lunar import lunar_year_name
 
 # ---------------------------------------------------------------------------
@@ -66,6 +67,26 @@ _EVENT_LABELS = {
 # Public API
 # ---------------------------------------------------------------------------
 
+def build_messages(items: list[tuple[Event, tuple[str, str]]]) -> list[str]:
+    """Dựng tin cho nhiều sự kiện, đúng thứ tự `items`.
+
+    Lời chúc của mọi tin T-0 được xin Gemini một lượt; gọi lẻ hay gộp là việc
+    của gemini.py.
+    """
+    t0 = [item for item in items if item[0].notify_type != "T-1"]
+    wishes = iter(generate_wishes_many(t0) if t0 else [])
+
+    texts = []
+    for event, salutation in items:
+        if event.notify_type == "T-1":
+            texts.append(_reminder_message(event, salutation))
+        else:
+            texts.append(
+                _wrap_telegram(event, next(wishes) or _template_wishes(event, salutation))
+            )
+    return texts
+
+
 def build_message(event: Event, salutation: tuple[str, str]) -> str:
     """Build a Telegram HTML message for one event.
 
@@ -83,14 +104,7 @@ def build_message(event: Event, salutation: tuple[str, str]) -> str:
     Returns:
         HTML string ready for Telegram sendMessage (parse_mode=HTML).
     """
-    if event.notify_type == "T-1":
-        return _reminder_message(event, salutation)
-
-    wishes = generate_wishes(event, salutation)
-    if wishes is None:
-        wishes = _template_wishes(event, salutation)
-
-    return _wrap_telegram(event, wishes)
+    return build_messages([(event, salutation)])[0]
 
 
 def _reminder_message(event: Event, salutation: tuple[str, str]) -> str:

@@ -22,6 +22,12 @@ class Event:
     notify_type: str  # T-0 | T-1
     year: int         # solar year of the event
 
+    @property
+    def key(self) -> tuple[str, str, str, str]:
+        """Khoá chống trùng, cùng dạng với các khoá trong sent_log."""
+        name = str(self.customer.get("name", ""))
+        return (name, self.event_type, self.notify_type, str(self.year))
+
 
 def _parse_birth_date(s: str) -> date | None:
     """Parse dd/mm/yyyy → date. Returns None on failure."""

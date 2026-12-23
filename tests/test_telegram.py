@@ -1,15 +1,18 @@
-"""Tests for telegram.py — DRY_RUN suppresses requests, missing token raises."""
+"""Tests for telegram.py — DRY_RUN suppresses requests, missing token raises,
+lỗi ở 1 người nhận, thử lại khi Telegram quá tải, không lộ token."""
 
+import json
 import sys
 import types
 from unittest.mock import patch, MagicMock
 
 import pytest
+import requests
 
 
 # ---------------------------------------------------------------------------
-# Helpers: install a fake 'requests' module before importing src.telegram,
-# because requests is not installed in this environment.
+# Helpers: gắn module 'requests' giả vào src.telegram để không gọi mạng thật.
+# Không đụng sys.modules["requests"]: src.retry cần các lớp lỗi của requests thật.
 # ---------------------------------------------------------------------------
 
 def _make_fake_requests():
@@ -19,16 +22,9 @@ def _make_fake_requests():
     return fake
 
 
-def _install_fake_requests():
-    fake = _make_fake_requests()
-    sys.modules["requests"] = fake
-    return fake
-
-
 def _reload_telegram(dry_run: bool, token: str = "", chat_id: str = ""):
     """Force-reload src.telegram with specific config values and fake requests."""
-    # Ensure fake requests is in sys.modules
-    fake_requests = _install_fake_requests()
+    fake_requests = _make_fake_requests()
 
     # Remove cached src modules so fresh import picks up patched env
     for mod in list(sys.modules.keys()):
@@ -51,7 +47,6 @@ def _cleanup():
     for mod in list(sys.modules.keys()):
         if mod in ("src.telegram", "src.config"):
             del sys.modules[mod]
-    # Leave fake requests in sys.modules — harmless, avoids re-install overhead
 
 
 # ---------------------------------------------------------------------------
@@ -183,14 +178,57 @@ def test_send_to_multiple_recipients():
         _cleanup()
 
 
-def test_raise_for_status_called():
-    """HTTP error from Telegram must propagate (raise_for_status called)."""
-    tg, fake_req = _reload_telegram(dry_run=False, token="mytoken", chat_id="mychat")
+# ---------------------------------------------------------------------------
+# Lỗi khi gửi
+# ---------------------------------------------------------------------------
+
+def _response(status, body=None):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = json.dumps(body or {}).encode()
+    resp.url = "https://api.telegram.org/botmytoken/sendMessage"
+    return resp
+
+
+def _send_with(responses, chat_id="mychat"):
+    """Gửi 1 tin với các phản hồi cho trước. Trả về (lỗi hoặc None, các chat_id đã gọi)."""
+    tg, fake_req = _reload_telegram(dry_run=False, token="mytoken", chat_id=chat_id)
+    fake_req.post.side_effect = responses
+    error = None
     try:
-        mock_resp = MagicMock()
-        mock_resp.raise_for_status.side_effect = Exception("HTTP 400")
-        fake_req.post.return_value = mock_resp
-        with pytest.raises(Exception, match="HTTP 400"):
-            tg.send_message("test")
+        tg.send_message("test")
+    except tg.DeliveryError as exc:
+        error = exc
     finally:
         _cleanup()
+    return error, [c[1]["json"]["chat_id"] for c in fake_req.post.call_args_list]
+
+
+def test_http_error_is_reported_without_token():
+    """URL trong lỗi của requests chứa bot token, không được để lọt ra log/cảnh báo."""
+    error, _ = _send_with([_response(400, {"description": "Bad Request: chat not found"})])
+    assert error.delivered == 0
+    assert "Bad Request: chat not found" in str(error)
+    assert "mytoken" not in str(error)
+
+
+def test_network_error_is_reported_without_token():
+    boom = requests.ConnectionError("Max retries exceeded with url: /botmytoken/sendMessage")
+    error, calls = _send_with([boom, boom, boom])
+    assert len(calls) == 3
+    assert "ConnectionError" in str(error) and "mytoken" not in str(error)
+
+
+def test_retries_when_telegram_is_busy(sleeps):
+    busy = _response(429, {"parameters": {"retry_after": 11}})
+    error, calls = _send_with([busy, _response(200)])
+    assert error is None
+    assert len(calls) == 2 and sleeps == [11]
+
+
+def test_one_bad_recipient_does_not_block_the_others():
+    blocked = _response(403, {"description": "Forbidden: bot was blocked by the user"})
+    error, calls = _send_with([_response(200), blocked, _response(200)], chat_id="1111,2222,3333")
+    assert calls == ["1111", "2222", "3333"]
+    assert error.delivered == 2
+    assert "2222" in str(error) and "1111" not in str(error)

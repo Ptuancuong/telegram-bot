@@ -92,9 +92,9 @@ def test_t1_reminder_skips_gemini(monkeypatch):
     import src.messages as messages
 
     def _boom(*args, **kwargs):
-        raise AssertionError("generate_wishes không được gọi cho T-1")
+        raise AssertionError("Gemini không được gọi cho T-1")
 
-    monkeypatch.setattr(messages, "generate_wishes", _boom)
+    monkeypatch.setattr(messages, "generate_wishes_many", _boom)
     # Không raise ⇒ đã bỏ qua Gemini
     build_message(_event(notify_type="T-1"), ("em", "anh"))
 
@@ -271,3 +271,18 @@ def test_birthday_no_year_placeholder_leaked():
     msg = build_message(_event(event_type="birthday", notify_type="T-0"), ("em", "anh"))
     for block in re.findall(r"<pre>(.*?)</pre>", msg, re.DOTALL):
         assert "{year}" not in block
+
+
+def test_build_messages_keeps_order_of_mixed_events(monkeypatch):
+    """T-1 (không cần lời chúc) xen giữa T-0: lời chúc vẫn về đúng khách."""
+    import src.messages as messages
+
+    monkeypatch.setattr(
+        messages, "generate_wishes_many",
+        lambda items: [[f"AI cho {e.customer['name']}"] for e, _ in items],
+    )
+    events = [_event("An"), _event("Bình", notify_type="T-1"), _event("Chi")]
+    an, binh, chi = messages.build_messages([(e, ("anh", "em")) for e in events])
+    assert "AI cho An" in an
+    assert "Ngày mai" in binh and "AI cho" not in binh
+    assert "AI cho Chi" in chi

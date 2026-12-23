@@ -1,24 +1,24 @@
 name: Daily Customer Care Bot
 
+# Đồng hồ 8h sáng nằm ở Google Apps Script (apps_script/daily_trigger.gs), gọi vào
+# đây qua workflow_dispatch. Lịch dự phòng của GitHub nằm ở backup.yml.
+#
+# KHÔNG thêm `schedule` vào file này: GitHub tự tắt workflow có `schedule` khi repo
+# công khai 60 ngày không có commit, và tắt là chặn luôn cả workflow_dispatch.
 on:
-  schedule:
-    # GitHub Actions cron là "best-effort", hay bị hoãn 10' đến vài giờ vào
-    # giờ cao điểm — nhất là các mốc TRÒN GIỜ (phút :00). Nên:
-    #   1) đặt sớm hơn 8h VN để hấp thụ độ trễ,
-    #   2) dùng phút LẺ (tránh mốc đông),
-    #   3) đặt NHIỀU mốc dự phòng — bot đã chống gửi trùng (sent_log), nên lần
-    #      chạy đầu thành công sẽ gửi, các lần sau tự dedup thành no-op vô hại.
-    # Giờ VN = UTC + 7.
-    - cron: '23 0 * * *'   # 07:23 VN
-    - cron: '43 0 * * *'   # 07:43 VN
-    - cron: '7 1 * * *'    # 08:07 VN
-    - cron: '37 1 * * *'   # 08:37 VN
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    # Không cho 2 lần chạy chồng nhau: cả hai sẽ cùng thấy "chưa gửi" và gửi lặp.
+    concurrency:
+      group: customer-care-bot
 
     steps:
       - name: Checkout
@@ -32,7 +32,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # Sổ gửi trong ngày (src/ledger.py): lần chạy sau biết lần trước đã gửi gì, kể
+      # cả khi Google Sheet không ghi được. Lấy bản mới nhất, chạy xong lưu bản mới.
+      - name: Restore ledger
+        uses: actions/cache/restore@v6
+        with:
+          path: sent_today.txt
+          key: ledger-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ledger-
+
       - name: Run bot
+        timeout-minutes: 12   # ngắn hơn job, để bước lưu sổ bên dưới luôn kịp chạy
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -42,4 +52,12 @@ jobs:
           # Kill-switch: đặt repo variable USE_AI=0 để tắt Gemini (dùng template)
           # mà không cần xoá secret hay sửa code. Mặc định 1 (bật AI).
           USE_AI: ${{ vars.USE_AI || '1' }}
-        run: python -m src.main
+          LEDGER_FILE: sent_today.txt
+        run: python -u -m src.main
+
+      - name: Save ledger
+        if: always() && hashFiles('sent_today.txt') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: sent_today.txt
+          key: ledger-${{ github.run_id }}-${{ github.run_attempt }}

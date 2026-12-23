@@ -215,3 +215,116 @@ def test_build_message_escapes_ai_html(ai_on):
         msg = build_message(_event(), ("em", "anh"))
     assert "&lt;b&gt;" in msg and "&amp;" in msg
     assert "<b>em</b> &" not in msg
+
+
+# ---------------------------------------------------------------------------
+# Nhiều khách cùng lúc (ngày Tết): gộp lượt gọi
+# ---------------------------------------------------------------------------
+
+NAMES = ["NGUYEN VAN HUNG", "Trần Thị Đào", "Lê Minh", "Phạm Tú", "Vũ Hà", "Đỗ An", "Bùi Sơn"]
+
+
+def _items(count=len(NAMES)):
+    return [(_event(name=NAMES[i % len(NAMES)], event_type="tet_duong", year=2027), ("anh", "em"))
+            for i in range(count)]
+
+
+def _batch_reply(prompt, name_of=lambda name: name.split()[-1]):
+    """Trả lời giả đúng định dạng yêu cầu, dựa theo danh sách khách trong prompt."""
+    import re
+    customers = re.findall(r"^\[(\d+)\] Tên: (.*?);", prompt, re.M)
+    return "\n".join(
+        f"[{n}]\n" + "\n===\n".join(f"Chúc anh {name_of(name)} câu {k}" for k in (1, 2, 3))
+        for n, name in customers
+    )
+
+
+def _post_replying(make_text):
+    def post(url, headers=None, json=None, timeout=None):
+        return _mock_response(make_text(json["contents"][0]["parts"][0]["text"]))
+    return MagicMock(side_effect=post)
+
+
+def test_few_customers_use_one_call_each(ai_on):
+    with patch("src.gemini.requests.post", _post_replying(lambda p: "A\n===\nB")) as post:
+        assert gemini.generate_wishes_many(_items(5)) == [["A", "B"]] * 5
+    assert post.call_count == 5
+
+
+def test_tet_batches_67_customers_into_7_calls(ai_on):
+    with patch("src.gemini.requests.post", _post_replying(_batch_reply)) as post:
+        wishes = gemini.generate_wishes_many(_items(67))
+    assert post.call_count == 7
+    assert len(wishes) == 67
+    for (event, _), w in zip(_items(67), wishes):
+        assert len(w) == 3 and all(event.customer["name"].split()[-1] in x for x in w)
+
+
+def test_batch_matches_names_without_accents(ai_on):
+    """Sheet ghi HOA không dấu, Gemini viết có dấu: vẫn nhận là đúng khách."""
+    accents = {"HUNG": "Hùng", "Đào": "đào"}
+    reply = lambda p: _batch_reply(p, lambda n: accents.get(n.split()[-1], n.split()[-1]))
+    with patch("src.gemini.requests.post", _post_replying(reply)):
+        wishes = gemini.generate_wishes_many(_items())
+    assert "Hùng" in wishes[0][0] and "đào" in wishes[1][0]
+
+
+def test_batch_tolerates_markdown_numbers(ai_on):
+    reply = lambda p: _batch_reply(p).replace("[1]", "**[1]**").replace("[2]", "### [2]:")
+    with patch("src.gemini.requests.post", _post_replying(reply)):
+        wishes = gemini.generate_wishes_many(_items())
+    assert wishes[0][0] == "Chúc anh HUNG câu 1" and wishes[1][0] == "Chúc anh Đào câu 1"
+
+
+def test_batch_drops_wishes_meant_for_someone_else(ai_on):
+    """Model đánh lệch số khách → thà dùng template còn hơn chúc nhầm tên."""
+    def shifted(prompt):
+        return _batch_reply(prompt).replace("[1]", "[x]").replace("[2]", "[1]").replace("[x]", "[2]")
+    with patch("src.gemini.requests.post", _post_replying(shifted)):
+        wishes = gemini.generate_wishes_many(_items())
+    assert wishes[0] is None and wishes[1] is None
+    assert len(wishes[2]) == 3
+
+
+def test_batch_name_check_uses_whole_words(ai_on):
+    """'Hà' không được coi là có mặt chỉ vì câu có chữ 'khách hàng'."""
+    reply = lambda p: _batch_reply(p, lambda n: "khách hàng" if n == "Vũ Hà" else n.split()[-1])
+    with patch("src.gemini.requests.post", _post_replying(reply)):
+        wishes = gemini.generate_wishes_many(_items())
+    assert wishes[NAMES.index("Vũ Hà")] is None
+
+
+def test_batch_customer_missing_from_reply_is_none(ai_on):
+    with patch("src.gemini.requests.post", _post_replying(lambda p: _batch_reply(p).split("[7]")[0])):
+        wishes = gemini.generate_wishes_many(_items())
+    assert wishes[6] is None and all(wishes[:6])
+
+
+def test_batch_stops_calling_after_gemini_keeps_failing(ai_on):
+    """Gemini hỏng hẳn: thử lại lượt đầu rồi thôi, không ngồi chờ cả 7 lượt."""
+    import requests
+    with patch("src.gemini.requests.post", side_effect=requests.ReadTimeout()) as post:
+        assert gemini.generate_wishes_many(_items(67)) == [None] * 67
+    assert post.call_count == 3
+
+
+def test_batch_not_called_when_ai_disabled():
+    with patch("src.gemini.requests.post") as post:
+        assert gemini.generate_wishes_many(_items(67)) == [None] * 67
+    post.assert_not_called()
+
+
+def test_batch_prompt_has_each_customer_details(ai_on):
+    items = _items(6)
+    items[1] = (_event(name="Trần Thị Đào", event_type="birthday", note="dòng 1\ndòng 2"), ("cô", "cháu"))
+    prompt = gemini._build_batch_prompt(items)
+    assert '[1] Tên: NGUYEN VAN HUNG; giới tính: Nữ; dịp: Tết Dương lịch (Tết Tây, ngày 1/1), năm mới 2027' in prompt
+    assert 'dịp: sinh nhật; gọi khách là "cô", mình tự xưng là "cháu"' in prompt
+    assert "dòng 1 dòng 2" in prompt  # ghi chú không được xuống dòng, kẻo lẫn với khách khác
+
+
+def test_single_call_retries_temporary_error(ai_on):
+    import requests
+    ok = _mock_response("A\n===\nB")
+    with patch("src.gemini.requests.post", side_effect=[requests.ReadTimeout(), ok]):
+        assert gemini.generate_wishes(_event(), ("em", "anh")) == ["A", "B"]

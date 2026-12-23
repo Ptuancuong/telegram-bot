@@ -1,11 +1,13 @@
 """Google Sheets auth + data access."""
 
 import json
+from functools import lru_cache
 from typing import Any
 
 import gspread
 from google.oauth2.service_account import Credentials
 
+from src import retry
 from src.config import (
     GOOGLE_CREDENTIALS_FILE,
     GOOGLE_CREDENTIALS_JSON,
@@ -34,11 +36,15 @@ def _get_client() -> gspread.Client:
     return gspread.authorize(creds)
 
 
+@lru_cache(maxsize=None)
+def _open_tab(name: str) -> gspread.Worksheet:
+    """Mở 1 tab và nhớ lại: ghi log sau từng tin không phải đăng nhập + mở Sheet lại."""
+    return _get_client().open_by_key(SHEET_ID).worksheet(name)
+
+
 def load_customers() -> list[dict[str, Any]]:
     """Return active customer rows from the 'customers' tab."""
-    client = _get_client()
-    ws = client.open_by_key(SHEET_ID).worksheet("customers")
-    records = ws.get_all_records()
+    records = retry.call(lambda: _open_tab("customers").get_all_records())
     return [r for r in records if str(r.get("active", "")).upper() == "TRUE"]
 
 
@@ -50,10 +56,7 @@ _SENT_LOG_REQUIRED = {"customer_name", "event_type", "notify_type", "year"}
 
 def load_sent_log() -> set[tuple[str, str, str, str]]:
     """Return a set of (customer_name, event_type, notify_type, year) strings."""
-    client = _get_client()
-    ws = client.open_by_key(SHEET_ID).worksheet("sent_log")
-
-    values = ws.get_all_values()
+    values = retry.call(lambda: _open_tab("sent_log").get_all_values())
     if not values:
         return set()
 
@@ -66,7 +69,7 @@ def load_sent_log() -> set[tuple[str, str, str, str]]:
             "Thiếu header → chống trùng hỏng, bot sẽ gửi lặp. Hãy thêm lại dòng tiêu đề."
         )
 
-    records = ws.get_all_records()
+    records = retry.call(_open_tab("sent_log").get_all_records)
     return {
         (
             str(r.get("customer_name", "")),
@@ -79,21 +82,21 @@ def load_sent_log() -> set[tuple[str, str, str, str]]:
 
 
 def append_sent_rows(rows: list[dict]) -> None:
-    """Append rows to 'sent_log'. Each dict needs keys:
+    """Append rows to 'sent_log' (1 lượt ghi cho tất cả). Each dict needs keys:
     date_sent, customer_name, event_type, notify_type, year.
     """
     if not rows:
         return
-    client = _get_client()
-    ws = client.open_by_key(SHEET_ID).worksheet("sent_log")
-    for row in rows:
-        ws.append_row(
-            [
-                row["date_sent"],
-                row["customer_name"],
-                row["event_type"],
-                row["notify_type"],
-                str(row["year"]),
-            ],
-            value_input_option="USER_ENTERED",
-        )
+    values = [
+        [
+            row["date_sent"],
+            row["customer_name"],
+            row["event_type"],
+            row["notify_type"],
+            str(row["year"]),
+        ]
+        for row in rows
+    ]
+    retry.call(
+        lambda: _open_tab("sent_log").append_rows(values, value_input_option="USER_ENTERED")
+    )

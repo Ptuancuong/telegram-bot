@@ -126,8 +126,58 @@ sửa `DRY_RUN=0` trong `.env` để gửi thật, rồi chạy lại `python -m
    - `GEMINI_API_KEY` (key từ bước 4; bỏ qua nếu chạy không dùng AI)
 3. Vào tab **Actions** → chọn workflow **Daily Customer Care Bot** → **Run
    workflow** để chạy thử thủ công.
-4. Nếu ổn, workflow sẽ tự chạy mỗi ngày lúc 8h sáng giờ VN (cron
-   `0 1 * * *` UTC).
+4. Nếu ổn, làm tiếp mục dưới để bot tự chạy lúc 8h sáng.
+
+## Hẹn giờ 8h sáng (Google Apps Script)
+
+Lịch có sẵn của GitHub Actions trễ nhiều giờ (tháng 11–12/2026 thường trễ khoảng 7
+giờ, có hôm 21 giờ) và không chỉnh được. Vì vậy một script nhỏ trên Google sẽ gọi bot
+mỗi sáng, trong khoảng 7:45–8:15. Chỉ cài một lần, khoảng 10 phút.
+
+**Bước 1: tạo token GitHub** (chỉ có quyền chạy workflow của repo này)
+
+1. Mở [trang tạo token đã điền sẵn](https://github.com/settings/personal-access-tokens/new?name=telegram-bot-8h&description=Google+Apps+Script+goi+bot+luc+8h+sang&target_name=Ptuancuong&expires_in=none&actions=write).
+2. Ở **Repository access**, chọn **Only select repositories** → chọn `telegram-bot`.
+3. Kiểm tra phần **Permissions** có **Actions: Read and write**, rồi bấm
+   **Generate token**.
+4. Copy token (dạng `github_pat_...`), trang chỉ hiện một lần. **Đây là bí mật, không
+   commit lên Git.**
+
+**Bước 2: tạo script trên Google**
+
+1. Mở [script.google.com](https://script.google.com) → **New project**. Tạo dự án
+   riêng như vậy, đừng tạo từ menu của Google Sheet: ai sửa được Sheet sẽ xem được
+   token.
+2. Xoá code mẫu, dán toàn bộ nội dung file
+   [apps_script/daily_trigger.gs](apps_script/daily_trigger.gs), bấm **Save**.
+3. Bấm **Project Settings** (hình bánh răng) → **Script Properties** → **Add script
+   property**. Tên là `GITHUB_TOKEN`, giá trị là token ở bước 1 → **Save script
+   properties**.
+4. Quay lại **Editor**, chọn hàm `caiDat` ở thanh trên, bấm **Run**.
+5. Google hỏi quyền: **Review permissions** → chọn tài khoản → **Advanced** → **Go to
+   … (unsafe)** → **Allow**. Google cảnh báo vì đây là script tự viết, chưa qua kiểm
+   duyệt.
+
+**Kiểm tra**: khung log hiện "Xong. Bot sẽ được gọi mỗi sáng khoảng 8h.", và tab
+**Actions** trên GitHub có thêm một lần chạy **Daily Customer Care Bot**.
+
+Nếu sau này script lỗi (ví dụ token bị xoá), Google gửi email báo cho bạn. Khi đó làm
+lại bước 1 rồi sửa `GITHUB_TOKEN`.
+
+**Lịch dự phòng**: hôm nào script không gọi được, lịch của GitHub (workflow **Backup
+Schedule**) vẫn chạy bot, nhưng thường muộn hơn. GitHub tự tắt lịch này khi repo công
+khai 60 ngày không có commit; đồng hồ chính không bị ảnh hưởng. Muốn bật lại: tab
+**Actions** → **Backup Schedule** → **Enable workflow**.
+
+## Khi bot nhắn "⚠️ Bot cần bạn kiểm tra"
+
+Mỗi vấn đề bot chỉ báo một lần mỗi ngày.
+
+| Nội dung                        | Cách xử lý                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| Không ghi được vào `sent_log`   | Google Sheet → **Share**: cấp lại quyền **Editor** cho tài khoản đuôi `gserviceaccount.com`. |
+| Không gửi được cho người nhận … | Người có chat id kết thúc bằng 4 số đó cần mở lại chat với bot và bấm **Start**.              |
+| Bot gặp lỗi                     | Xem chi tiết trong tin nhắn. Bot tự thử lại ở các lần chạy sau trong ngày.                   |
 
 ## Cấu trúc code
 
@@ -139,11 +189,15 @@ src/
   events.py      # quét sự kiện T-1/T-0 + Tết toàn cục; lọc theo sent_log; trả list Event
   salutation.py  # (tuổi, giới tính) -> nhóm xưng hô (gọi khách / mình xưng)
   gemini.py      # Phase 2: gọi Gemini (REST) sinh 2–3 lời chúc; lỗi -> None (fallback)
-  messages.py    # build_message: ưu tiên AI, fallback template; đóng khung Telegram <pre>
-  telegram.py    # sendMessage (1 tin/khách), bọc lời chúc trong <pre> để copy
-  main.py        # orchestrator: đọc -> quét -> render -> gửi -> ghi log
+  messages.py    # build_messages: ưu tiên AI, fallback template; đóng khung Telegram <pre>
+  telegram.py    # sendMessage (1 tin/khách) cho từng người nhận
+  ledger.py      # sổ gửi trong ngày: chống gửi lặp khi Google Sheet không ghi được
+  retry.py       # thử lại khi Gemini/Telegram/Google lỗi tạm thời
+  main.py        # orchestrator: đọc -> quét -> render -> (gửi -> ghi log) từng tin
 tests/                                # unit test, không cần credentials thật
-.github/workflows/daily.yml           # cron '0 1 * * *' (= 8h VN) + workflow_dispatch
+apps_script/daily_trigger.gs          # đồng hồ 8h sáng, chạy trên Google Apps Script
+.github/workflows/daily.yml           # chạy bot (được Apps Script hoặc backup.yml gọi)
+.github/workflows/backup.yml          # lịch dự phòng của GitHub
 ```
 
 Xem `CLAUDE.md` để biết đầy đủ quy ước, ràng buộc, và tiến độ dự án.

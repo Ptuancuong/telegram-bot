@@ -1,0 +1,32 @@
+name: Backup Schedule
+
+# Dự phòng cho hôm nào đồng hồ chính (Google Apps Script) không gọi được bot.
+#
+# Lịch của GitHub hay trễ: tháng 11–12/2026 thường trễ khoảng 7 giờ, có hôm 21 giờ.
+# Vì vậy đặt mốc từ nửa đêm, mỗi giờ một mốc: mốc nào trễ đến sau 8h sáng thì chạy,
+# mốc nào tới sớm hơn thì bỏ qua. Bot đã gửi rồi thì các lần chạy sau không gửi lại.
+on:
+  schedule:
+    - cron: '17 0-8 * * *'
+      timezone: 'Asia/Ho_Chi_Minh'
+
+permissions:
+  contents: read
+
+jobs:
+  check-time:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.clock.outputs.ready }}
+    steps:
+      - id: clock
+        run: |
+          hour=$(TZ=Asia/Ho_Chi_Minh date +%-H)
+          echo "Bây giờ là ${hour}h (giờ VN)."
+          if [ "$hour" -ge 8 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+
+  run:
+    needs: check-time
+    if: needs.check-time.outputs.ready == 'true'
+    uses: ./.github/workflows/daily.yml
+    secrets: inherit

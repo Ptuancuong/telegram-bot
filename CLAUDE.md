@@ -7,7 +7,7 @@ Hướng dẫn cho Claude Code khi làm việc trong dự án này.
 Customer care bot đơn giản: mỗi sáng 8h (giờ VN), quét Google Sheet khách hàng,
 phát hiện ai có **sinh nhật / Tết Tây / Tết Âm** rơi vào **hôm nay (T-0)** hoặc
 **ngày mai (T-1)**, rồi gửi về **Telegram** của người phụ trách. Có chống gửi
-trùng. Chạy tự động bằng **GitHub Actions cron**.
+trùng. Chạy trên **GitHub Actions**, do **Google Apps Script** gọi lúc 8h.
 
 Hai loại tin theo `notify_type` (xử lý ở `messages.build_message`):
 
@@ -36,8 +36,11 @@ Nguồn yêu cầu gốc: `Workflow_tạo_customer_care_bot_đơn_giản.docx`.
 - **Phase 2 (XONG)**: Gemini sinh lời chúc, template làm fallback.
   - Toàn bộ logic AI ở `src/gemini.py` (REST + `requests`, không SDK ngoài).
     `generate_wishes()` trả `None` ở mọi lỗi (tắt cờ, thiếu key, network, quota,
-    output rỗng) → `messages.build_message` rơi về template. Bot không im lặng.
-  - `messages.py`: `build_message` ưu tiên AI rồi fallback; tách `_template_wishes`
+    output rỗng) → `messages.build_messages` rơi về template. Bot không im lặng.
+  - Trên 5 tin T-0 (ngày Tết là cả danh sách khách): `generate_wishes_many()` gộp 10
+    khách/lượt gọi, tách kết quả theo số `[1]`, `[2]`…, bỏ lời chúc không nhắc đúng
+    tên khách. Từ 5 tin trở xuống vẫn gọi lẻ bằng prompt đã chốt.
+  - `messages.py`: `build_messages` ưu tiên AI rồi fallback; tách `_template_wishes`
     (Phase 1) + `_wrap_telegram` (đóng khung + escape HTML dùng chung).
   - Cấu hình mới ở `config.py`: `GEMINI_API_KEY`, `GEMINI_MODEL`
     (mặc định `gemini-3.1-flash-lite`), `USE_AI` (mặc định bật).
@@ -55,7 +58,8 @@ Nguồn yêu cầu gốc: `Workflow_tạo_customer_care_bot_đơn_giản.docx`.
 
 Python 3.11 · `gspread` + `google-auth` (Google Sheet) · `requests` (Telegram API) ·
 `zoneinfo` + `tzdata` (giờ VN, **không dùng pytz**) · thuật toán âm lịch **tự viết**
-(Hồ Ngọc Đức, UTC+7 — **không dùng thư viện âm lịch ngoài**) · GitHub Actions cron.
+(Hồ Ngọc Đức, UTC+7 — **không dùng thư viện âm lịch ngoài**) · GitHub Actions ·
+Google Apps Script (hẹn giờ).
 
 ## Cấu trúc code
 
@@ -66,13 +70,19 @@ src/
   sheets.py      # auth service account; load_customers(), load_sent_log(), append_sent_rows()
   events.py      # quét sự kiện T-1/T-0 + Tết toàn cục; lọc theo sent_log; trả list Event
   salutation.py  # (tuổi, giới tính) -> nhóm xưng hô (gọi khách / mình xưng)
+  gemini.py      # sinh lời chúc: gọi lẻ hoặc gộp nhiều khách; lỗi -> None (template)
   messages.py    # template engine: chào + nội dung theo dịp + đuôi; random 2–3 biến thể
-  telegram.py    # sendMessage (1 tin/khách), bọc lời chúc trong <pre> để copy
-  main.py        # orchestrator: đọc -> quét -> render -> gửi -> ghi log
+  telegram.py    # sendMessage cho từng người nhận; lỗi -> DeliveryError(delivered=n)
+  ledger.py      # sổ gửi trong ngày (GitHub cache), chống gửi lặp khi Sheet không ghi được
+  retry.py       # call(fn): thử lại lỗi mạng/429/5xx, lỗi khác raise ngay
+  main.py        # orchestrator: đọc -> quét -> render -> (gửi -> ghi log) từng tin
 tests/
   test_lunar.py  # kiểm âm lịch vs ngày Tết đã biết
   test_events.py # T-1/T-0, biên 31/12, dedup
-.github/workflows/daily.yml   # cron '0 1 * * *' (= 8h VN) + workflow_dispatch
+  test_no_resend.py # chạy main() nhiều lần/ngày với Sheet, Telegram giả có trạng thái
+apps_script/daily_trigger.gs   # đồng hồ 8h: gọi workflow_dispatch của daily.yml
+.github/workflows/daily.yml    # chạy bot; workflow_dispatch + workflow_call
+.github/workflows/backup.yml   # lịch dự phòng của GitHub, chỉ chạy bot từ 8h trở đi
 ```
 
 ## Quy ước & ràng buộc
@@ -85,6 +95,16 @@ tests/
   - `year` = năm **dương lịch** của sự kiện.
   - Tin nhắc **Tết T-1 gộp** dùng `name = "(tất cả khách)"`
     (`events.AGGREGATE_CUSTOMER`) nên chỉ gửi 1 lần/năm/dịp.
+- **Chống gửi lặp** (sự cố 19–28/11/2026: bot mất quyền ghi Sheet, mỗi tin gửi 4 lần):
+  - Ghi `ledger` + `sent_log` **ngay sau từng tin**, không gom về cuối vòng lặp.
+  - Đã có ít nhất 1 người nhận được thì coi là đã gửi. Chưa ai nhận thì không ghi, để
+    lần chạy sau gửi lại.
+  - Lỗi cần người dùng xử lý → `_warn_once` nhắn Telegram, mỗi vấn đề 1 lần/ngày.
+- **Lịch chạy**: không thêm `schedule` vào `daily.yml`. Lịch GitHub trễ khoảng 7 giờ
+  (dời mốc cũng không hết), và repo công khai 60 ngày không commit thì workflow có
+  `schedule` bị tắt, kéo theo cả `workflow_dispatch`. Đừng viết step tự bật lại
+  workflow: action làm việc này (`keepalive-workflow`) đã bị GitHub khoá vì vi phạm
+  điều khoản.
 - **birth_date**: định dạng `dd/mm/yyyy`, luôn đủ năm (chốt với người dùng). Tuổi =
   năm hiện tại − năm sinh.
 - **Xưng hô** (theo tuổi): `<35` gọi "em" / mình xưng "anh"; `35–60` gọi
@@ -92,7 +112,8 @@ tests/
 - **Tết Tây**: T-0 = 1/1, T-1 = 31/12. **Tết Âm**: convert mùng 1 âm → dương qua
   `tet_solar_date()`. Tết Tây/Âm áp dụng cho **mọi** khách `active`.
 - **Bí mật**: không bao giờ commit `.env` / file credentials JSON. Khi cần demo
-  dữ liệu, dùng giá trị giả.
+  dữ liệu, dùng giá trị giả. Repo và log Actions đều công khai: không in tên/SĐT khách
+  ra log, không ghi tên khách thật vào tài liệu.
 
 ## Cấu trúc Google Sheet
 
@@ -105,7 +126,8 @@ tests/
 ## Biến môi trường (xem `.env.example`)
 
 `SHEET_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GOOGLE_CREDENTIALS_JSON`
-(hoặc `GOOGLE_CREDENTIALS_FILE` khi chạy local), `DRY_RUN`.
+(hoặc `GOOGLE_CREDENTIALS_FILE` khi chạy local), `DRY_RUN`. Riêng `LEDGER_FILE` do
+`daily.yml` đặt, chạy local bỏ trống.
 
 ## Lệnh thường dùng
 
@@ -121,7 +143,7 @@ python -m src.main                   # chạy thật
 
 ## Khi sửa code, lưu ý
 
-- `DRY_RUN=1` phải **không** gọi Telegram và **không** ghi `sent_log` (chỉ in ra).
+- `DRY_RUN=1` phải **không** gọi Telegram và **không** ghi `sent_log`/ledger (chỉ in ra).
 - Tết Âm cần kiểm cả `tet_solar_date(today.year)` và năm kế tiếp để an toàn biên
   cuối tháng 12 → đầu tháng 1.
 - Escape HTML khi nhét `{name}` / nội dung vào tin Telegram (`parse_mode=HTML`).
@@ -161,8 +183,8 @@ python -m src.main                   # chạy thật
 - [x] `.github/workflows/daily.yml`
 - [x] `README.md` (checklist setup từ đầu)
 - [x] Chạy thử trên GitHub Actions (workflow_dispatch) thành công — _real run
-      trên repo Ptuancuong/telegram-bot: 67 khách, 1 sự kiện (NGUYEN THI HONG
-      LIEN, birthday, T-0, 14/07/2026), gửi Telegram thật + ghi sent_log,
+      trên repo Ptuancuong/telegram-bot: 67 khách, 1 sự kiện (birthday,
+      T-0, 14/07/2026), gửi Telegram thật + ghi sent_log,
       người dùng xác nhận nhận được tin_
 
 ## Phase 1: HOÀN TẤT
@@ -182,8 +204,3 @@ python -m src.main                   # chạy thật
 >   newline thừa khi copy-paste → gspread 404 SpreadsheetNotFound. Debug bằng
 >   step in độ dài secret (không lộ giá trị). Fix tận gốc: `config.py` giờ
 >   `.strip()` toàn bộ env var thay vì yêu cầu copy-paste cẩn thận.
->
-> Phase 2 (Gemini sinh lời chúc) — xem mục "Trạng thái" đầu file, chưa làm,
-> chỉ bắt đầu khi người dùng yêu cầu rõ.
-> Milestone C còn thiếu chạy thử GitHub Actions (workflow_dispatch) — cần
-> push code lên GitHub + set 4 secrets trước.

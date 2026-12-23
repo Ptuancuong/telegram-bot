@@ -9,6 +9,8 @@ Test nào cần bật AI (test_gemini) tự monkeypatch lại `config.USE_AI` /
 `config.GEMINI_API_KEY`.
 """
 
+import time
+
 import pytest
 
 from src import config
@@ -23,3 +25,11 @@ def _disable_ai_by_default(monkeypatch):
     # đọc lại từ môi trường — nếu .env có key thật thì vẫn không gọi mạng.
     monkeypatch.setenv("USE_AI", "0")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    """Không test nào phải chờ thật. Trả về danh sách số giây code định chờ."""
+    waited = []
+    monkeypatch.setattr(time, "sleep", waited.append)
+    return waited

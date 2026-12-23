@@ -34,6 +34,9 @@ TELEGRAM_CHAT_IDS: list[str] = [
 GOOGLE_CREDENTIALS_JSON: str = os.getenv("GOOGLE_CREDENTIALS_JSON", "").strip()
 GOOGLE_CREDENTIALS_FILE: str = os.getenv("GOOGLE_CREDENTIALS_FILE", "").strip()
 
+# File sổ gửi trong ngày (xem ledger.py). daily.yml đặt biến này; chạy local bỏ trống.
+LEDGER_FILE: str = os.getenv("LEDGER_FILE", "").strip()
+
 # ── Phase 2: Gemini sinh lời chúc ──────────────────────────────────────────
 # USE_AI bật/tắt việc gọi Gemini. Khi tắt (hoặc thiếu key, hoặc API lỗi) hệ
 # thống rơi về template cố định của Phase 1 — bot không bao giờ im lặng.
