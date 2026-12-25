@@ -2,7 +2,8 @@
 
 Bot tự động: mỗi sáng 8h (giờ VN), quét Google Sheet khách hàng, phát hiện ai có
 sinh nhật / Tết Tây / Tết Âm rơi vào hôm nay hoặc ngày mai, rồi gửi lời chúc
-soạn sẵn về Telegram để bạn copy sang Zalo gửi khách.
+soạn sẵn về Telegram để bạn copy sang Zalo gửi khách. Hôm có nhiều tin (như ngày
+Tết), mỗi tin được đánh số dạng 12/67 và chỉ tin đầu tiên kêu chuông.
 
 Phase 2 (hiện tại): Gemini sinh lời chúc, template cố định làm fallback. Khi
 thiếu `GEMINI_API_KEY`, tắt `USE_AI`, hoặc Gemini lỗi/quá tải, bot tự dùng lại
@@ -24,6 +25,8 @@ Tạo 1 Google Sheet mới với 2 tab, đúng tên và đúng thứ tự cột:
 - `birth_date`: định dạng `dd/mm/yyyy`, luôn có đủ năm sinh.
 - `active`: `TRUE` để bot xử lý, `FALSE` để bỏ qua.
 - `gender`, `age_group`, `note`, `phone`: có thể để trống nếu không cần.
+- `note`: ghi chú cho riêng bạn. Bot không dùng và không gửi cho Gemini, vì lời chúc
+  chỉ chúc chung.
 - `phone` (tuỳ chọn): nếu có sẽ hiện ở tiêu đề tin để nhân viên tra nhanh
   (chạm số để copy). Đặt cột ở đâu cũng được, miễn header đúng tên `phone`.
 
@@ -148,15 +151,16 @@ mỗi sáng, trong khoảng 7:45–8:15. Chỉ cài một lần, khoảng 10 ph�
 1. Mở [script.google.com](https://script.google.com) → **New project**. Tạo dự án
    riêng như vậy, đừng tạo từ menu của Google Sheet: ai sửa được Sheet sẽ xem được
    token.
-2. Xoá code mẫu, dán toàn bộ nội dung file
-   [apps_script/daily_trigger.gs](apps_script/daily_trigger.gs), bấm **Save**.
+2. Xoá sạch code mẫu (Ctrl+A rồi Delete), dán toàn bộ nội dung file
+   [apps_script/daily_trigger.gs](apps_script/daily_trigger.gs), bấm **Save**. Không
+   được còn dòng `function myFunction() {`, nếu còn thì bước 4 sẽ không thấy `caiDat`.
 3. Bấm **Project Settings** (hình bánh răng) → **Script Properties** → **Add script
    property**. Tên là `GITHUB_TOKEN`, giá trị là token ở bước 1 → **Save script
    properties**.
 4. Quay lại **Editor**, chọn hàm `caiDat` ở thanh trên, bấm **Run**.
 5. Google hỏi quyền: **Review permissions** → chọn tài khoản → **Advanced** → **Go to
-   … (unsafe)** → **Allow**. Google cảnh báo vì đây là script tự viết, chưa qua kiểm
-   duyệt.
+   … (unsafe)** → tick hết các ô quyền → **Allow**. Google cảnh báo vì đây là script
+   tự viết, chưa qua kiểm duyệt.
 
 **Kiểm tra**: khung log hiện "Xong. Bot sẽ được gọi mỗi sáng khoảng 8h.", và tab
 **Actions** trên GitHub có thêm một lần chạy **Daily Customer Care Bot**.

@@ -286,3 +286,8 @@ def test_build_messages_keeps_order_of_mixed_events(monkeypatch):
     assert "AI cho An" in an
     assert "Ngày mai" in binh and "AI cho" not in binh
     assert "AI cho Chi" in chi
+    assert [t.split(" · ")[0] for t in (an, binh, chi)] == ["<b>1/3</b>", "<b>2/3</b>", "<b>3/3</b>"]
+
+
+def test_single_message_is_not_numbered():
+    assert build_message(_event("An"), ("anh", "em")).startswith("<b>👤 An</b>")

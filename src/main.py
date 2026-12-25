@@ -60,7 +60,7 @@ def _run() -> list[str]:
             time.sleep(_PAUSE_SECONDS)
 
         try:
-            send_message(text)
+            send_message(text, silent=number > 1)  # ngày Tết 67 tin: chỉ tin đầu kêu chuông
         except DeliveryError as exc:
             problems.append(str(exc))
             if not exc.delivered:

@@ -339,11 +339,19 @@ def test_batch_not_called_when_ai_disabled():
 
 def test_batch_prompt_has_each_customer_details(ai_on):
     items = _items(6)
-    items[1] = (_event(name="Trần Thị Đào", event_type="birthday", note="dòng 1\ndòng 2"), ("cô", "cháu"))
+    items[1] = (_event(name="Trần Thị\nĐào", event_type="birthday"), ("cô", "cháu"))
     prompt = gemini._build_batch_prompt(items)
     assert '[1] Tên: NGUYEN VAN HUNG; giới tính: Nữ; dịp: Tết Dương lịch (Tết Tây, ngày 1/1), năm mới 2027' in prompt
     assert 'dịp: sinh nhật; gọi khách là "cô", mình tự xưng là "cháu"' in prompt
-    assert "dòng 1 dòng 2" in prompt  # ghi chú không được xuống dòng, kẻo lẫn với khách khác
+    assert "[2] Tên: Trần Thị Đào;" in prompt  # tên không được xuống dòng, kẻo lẫn với khách khác
+
+
+def test_note_is_never_sent_to_gemini(ai_on):
+    """Lời chúc chỉ chúc chung: ghi chú riêng về khách không được tới Gemini."""
+    item = (_event(name="Hà", note="mới mở quán cà phê"), ("chị", "em"))
+    for prompt in (gemini._build_prompt(*item), gemini._build_batch_prompt([item] * 6)):
+        assert "Hà" in prompt and "cà phê" not in prompt
+        assert "KHÔNG đi sâu vào chuyện riêng" in prompt
 
 
 def test_single_call_retries_temporary_error(ai_on):

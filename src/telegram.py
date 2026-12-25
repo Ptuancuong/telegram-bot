@@ -16,11 +16,12 @@ class DeliveryError(Exception):
         self.delivered = delivered
 
 
-def send_message(text: str) -> None:
+def send_message(text: str, silent: bool = False) -> None:
     """Send an HTML-formatted message to every configured Telegram chat.
 
     Gửi cùng một tin cho từng chat_id trong TELEGRAM_CHAT_IDS (một hoặc nhiều
-    người nhận). In DRY_RUN mode, prints to stdout instead.
+    người nhận). In DRY_RUN mode, prints to stdout instead. `silent`: tin vẫn tới
+    nhưng điện thoại không kêu chuông.
 
     Lỗi ở một người nhận không chặn những người còn lại; thử hết rồi mới raise
     DeliveryError. Caller xem `delivered`: đã có người nhận thì không gửi lại.
@@ -38,7 +39,7 @@ def send_message(text: str) -> None:
     failures = []
     for chat_id in TELEGRAM_CHAT_IDS:
         try:
-            retry.call(lambda: _post(chat_id, text))
+            retry.call(lambda: _post(chat_id, text, silent))
         except Exception as exc:
             failures.append(f"người nhận …{chat_id[-4:]} ({_reason(exc)})")
     if failures:
@@ -48,12 +49,13 @@ def send_message(text: str) -> None:
         )
 
 
-def _post(chat_id: str, text: str) -> None:
+def _post(chat_id: str, text: str, silent: bool) -> None:
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": chat_id,
         "text": text,
         "parse_mode": "HTML",
+        "disable_notification": silent,
     }
     resp = requests.post(url, json=payload, timeout=30)
     resp.raise_for_status()

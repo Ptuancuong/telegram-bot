@@ -163,6 +163,17 @@ def test_send_passes_text():
         _cleanup()
 
 
+@pytest.mark.parametrize("kwargs, silent", [({}, False), ({"silent": True}, True)])
+def test_send_silent_only_when_asked(kwargs, silent):
+    tg, fake_req = _reload_telegram(dry_run=False, token="mytoken", chat_id="111,222")
+    try:
+        tg.send_message("hi", **kwargs)
+        sent = [c[1]["json"]["disable_notification"] for c in fake_req.post.call_args_list]
+        assert sent == [silent, silent]
+    finally:
+        _cleanup()
+
+
 def test_send_to_multiple_recipients():
     """TELEGRAM_CHAT_ID nhiều id ngăn bằng dấu phẩy → gửi cho từng người."""
     tg, fake_req = _reload_telegram(dry_run=False, token="mytoken", chat_id="111, 222 ,333")

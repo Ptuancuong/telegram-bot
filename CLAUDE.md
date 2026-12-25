@@ -26,7 +26,12 @@ Hai loại tin theo `notify_type` (xử lý ở `messages.build_message`):
 **Persona/văn phong lời chúc**: nhân viên ngân hàng chăm sóc khách mình phụ
 trách — lịch sự, chân thành, đủ nghiêm túc mà không cứng nhắc, KHÔNG sến súa,
 hạn chế emoji (≤1/câu). Áp dụng cho cả prompt Gemini (`gemini.py`) lẫn template
-fallback (`messages.py`).
+fallback (`messages.py`). **Chỉ chúc chung** (sức khỏe, bình an, công việc thuận
+lợi…), không đi sâu chuyện riêng như kinh doanh, con cháu, sở thích; vì vậy cột
+`note` không được đưa vào prompt (người dùng chốt 25/12/2026).
+
+**Nhiều tin trong một lần chạy**: đánh số `12/67` ở đầu tin (`build_messages`), chỉ
+tin đầu kêu chuông (`send_message(silent=True)` cho các tin sau).
 
 Nguồn yêu cầu gốc: `Workflow_tạo_customer_care_bot_đơn_giản.docx`.
 
@@ -119,7 +124,8 @@ apps_script/daily_trigger.gs   # đồng hồ 8h: gọi workflow_dispatch của 
 ## Cấu trúc Google Sheet
 
 - Tab `customers`: `name | gender | birth_date | age_group | note | active`
-  (chỉ xử lý dòng `active` = TRUE). Cột **`phone`** (tuỳ chọn) nếu có sẽ hiện ở
+  (chỉ xử lý dòng `active` = TRUE). `note` chỉ để người dùng tự xem, bot không
+  dùng. Cột **`phone`** (tuỳ chọn) nếu có sẽ hiện ở
   tiêu đề tin, bọc `<code>` cho chạm-copy. gspread map theo tên cột nên `phone`
   đặt ở đâu cũng được, miễn header đúng tên.
 - Tab `sent_log`: `date_sent | customer_name | event_type | notify_type | year`.

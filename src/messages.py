@@ -71,7 +71,8 @@ def build_messages(items: list[tuple[Event, tuple[str, str]]]) -> list[str]:
     """Dựng tin cho nhiều sự kiện, đúng thứ tự `items`.
 
     Lời chúc của mọi tin T-0 được xin Gemini một lượt; gọi lẻ hay gộp là việc
-    của gemini.py.
+    của gemini.py. Từ 2 tin trở lên thì đánh số "12/67", để người dùng biết đã
+    copy sang Zalo tới khách nào.
     """
     t0 = [item for item in items if item[0].notify_type != "T-1"]
     wishes = iter(generate_wishes_many(t0) if t0 else [])
@@ -84,6 +85,8 @@ def build_messages(items: list[tuple[Event, tuple[str, str]]]) -> list[str]:
             texts.append(
                 _wrap_telegram(event, next(wishes) or _template_wishes(event, salutation))
             )
+    if len(texts) > 1:
+        texts = [f"<b>{n}/{len(texts)}</b> · {text}" for n, text in enumerate(texts, start=1)]
     return texts
 
 

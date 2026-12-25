@@ -22,6 +22,7 @@ class World:
         self.rows = []           # tab sent_log
         self.sheet_errors = []   # lỗi cho các lượt ghi kế tiếp; ALWAYS = hỏng luôn
         self.inbox = []          # tin đã tới Telegram
+        self.rings = []          # các tin trong đó có kêu chuông
         self.send_errors = {}    # {lượt gửi thứ n trong 1 lần chạy: lỗi}
 
     def run(self) -> int:
@@ -33,11 +34,13 @@ class World:
             return exc.code
         return 0
 
-    def send(self, text):
+    def send(self, text, silent=False):
         self.attempts += 1
         error = self.send_errors.get(self.attempts)
         if error is None or getattr(error, "delivered", 0):
             self.inbox.append(text)
+            if not silent:
+                self.rings.append(text)
         if error is not None:
             raise error
 
@@ -182,6 +185,20 @@ def test_unreadable_sheet_warns_once_a_day(world, monkeypatch):
             world.run()
     assert len(world.inbox) == 1
     assert "Sheet &lt;hỏng&gt;" in world.inbox[0]  # đã escape HTML
+
+
+def test_tet_messages_are_numbered_and_only_first_rings(world):
+    world.today, world.customers = TET, _sixty_seven()
+    world.run()
+    assert [t.split(" · ")[0] for t in world.inbox] == [f"<b>{n}/67</b>" for n in range(1, 68)]
+    assert world.rings == world.inbox[:1]
+
+
+def test_warning_rings_even_after_silent_messages(world):
+    world.today, world.customers = TET, _sixty_seven()
+    world.sheet_errors = [ALWAYS]
+    world.run()
+    assert world.rings == [world.inbox[0], *world.warnings] and len(world.warnings) == 1
 
 
 def test_pauses_between_messages(world, sleeps):
