@@ -10,7 +10,7 @@ from src.events import scan_events
 from src.messages import build_messages
 from src.salutation import get_salutation
 from src.sheets import append_sent_rows, load_customers, load_sent_log
-from src.telegram import DeliveryError, send_message
+from src.telegram import DeliveryError, send_message, send_warning
 
 # Nghỉ giữa 2 tin: Telegram cho khoảng 1 tin/giây mỗi chat, Google Sheets 60 lượt ghi/phút.
 _PAUSE_SECONDS = 1
@@ -99,12 +99,12 @@ def _run() -> list[str]:
 
 
 def _warn_once(text: str) -> None:
-    """Báo vấn đề qua Telegram, mỗi vấn đề tối đa 1 lần/ngày."""
+    """Báo vấn đề cho người quản lý bot qua Telegram, mỗi vấn đề tối đa 1 lần/ngày."""
     key = ("warning", text)
     if DRY_RUN or ledger.has(key):
         return
     try:
-        send_message(f"⚠️ <b>Bot cần bạn kiểm tra</b>\n\n{html.escape(text[:1000])}")
+        send_warning(f"⚠️ <b>Bot cần bạn kiểm tra</b>\n\n{html.escape(text[:1000])}")
     except Exception as exc:
         if not getattr(exc, "delivered", 0):
             print(f"[WARN] Không gửi được cảnh báo qua Telegram: {exc!r}")

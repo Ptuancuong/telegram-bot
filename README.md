@@ -69,6 +69,9 @@ Copy `SHEET_ID` từ URL của Sheet:
    - **Gửi cho nhiều người** (vd nhân viên + bạn để theo dõi): đặt nhiều id ngăn
      cách bằng dấu phẩy, ví dụ `TELEGRAM_CHAT_ID=111111,222222`. Mỗi người nhận
      đều phải tự nhắn bot trước.
+   - **Cảnh báo lỗi chỉ cho bạn**: đặt `TELEGRAM_ADMIN_CHAT_ID` là chat id của bạn.
+     Tin nhắc và lời chúc vẫn gửi cho mọi người nhận, còn cảnh báo lỗi chỉ gửi cho
+     bạn, không làm phiền nhân viên.
 
 ### 4. Tạo Gemini API key (để AI sinh lời chúc)
 
@@ -91,6 +94,7 @@ cp .env.example .env
 SHEET_ID=<sheet id từ bước 1>
 TELEGRAM_BOT_TOKEN=<token từ bước 3>
 TELEGRAM_CHAT_ID=<chat id từ bước 3>
+TELEGRAM_ADMIN_CHAT_ID=<chat id của bạn, bỏ trống nếu chỉ có 1 người nhận>
 GOOGLE_CREDENTIALS_FILE=<đường dẫn tới file JSON từ bước 2>
 GEMINI_API_KEY=<api key từ bước 4>
 USE_AI=1
@@ -121,10 +125,11 @@ sửa `DRY_RUN=0` trong `.env` để gửi thật, rồi chạy lại `python -m
 1. Push code lên GitHub repo (đừng commit `.env` hay file JSON credentials —
    đã có trong `.gitignore`).
 2. Vào repo → **Settings → Secrets and variables → Actions → New repository
-   secret**, thêm 5 secret:
+   secret**, thêm các secret:
    - `SHEET_ID`
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHAT_ID`
+   - `TELEGRAM_ADMIN_CHAT_ID` (chat id của bạn; bỏ qua nếu chỉ có 1 người nhận)
    - `GOOGLE_CREDENTIALS_JSON` (dán nguyên nội dung file JSON, 1 dòng)
    - `GEMINI_API_KEY` (key từ bước 4; bỏ qua nếu chạy không dùng AI)
 3. Vào tab **Actions** → chọn workflow **Daily Customer Care Bot** → **Run
@@ -175,7 +180,8 @@ khai 60 ngày không có commit; đồng hồ chính không bị ảnh hưởng.
 
 ## Khi bot nhắn "⚠️ Bot cần bạn kiểm tra"
 
-Mỗi vấn đề bot chỉ báo một lần mỗi ngày.
+Mỗi vấn đề bot chỉ báo một lần mỗi ngày. Tin này chỉ gửi cho chat id trong
+`TELEGRAM_ADMIN_CHAT_ID`; chưa đặt thì gửi cho mọi người nhận.
 
 | Nội dung                        | Cách xử lý                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -194,7 +200,7 @@ src/
   salutation.py  # (tuổi, giới tính) -> nhóm xưng hô (gọi khách / mình xưng)
   gemini.py      # Phase 2: gọi Gemini (REST) sinh 2–3 lời chúc; lỗi -> None (fallback)
   messages.py    # build_messages: ưu tiên AI, fallback template; đóng khung Telegram <pre>
-  telegram.py    # sendMessage (1 tin/khách) cho từng người nhận
+  telegram.py    # gửi tin cho mọi người nhận, cảnh báo lỗi chỉ cho người quản lý
   ledger.py      # sổ gửi trong ngày: chống gửi lặp khi Google Sheet không ghi được
   retry.py       # thử lại khi Gemini/Telegram/Google lỗi tạm thời
   main.py        # orchestrator: đọc -> quét -> render -> (gửi -> ghi log) từng tin

@@ -22,7 +22,7 @@ def _make_fake_requests():
     return fake
 
 
-def _reload_telegram(dry_run: bool, token: str = "", chat_id: str = ""):
+def _reload_telegram(dry_run: bool, token: str = "", chat_id: str = "", admin_id: str = ""):
     """Force-reload src.telegram with specific config values and fake requests."""
     fake_requests = _make_fake_requests()
 
@@ -35,6 +35,7 @@ def _reload_telegram(dry_run: bool, token: str = "", chat_id: str = ""):
         "DRY_RUN": "1" if dry_run else "0",
         "TELEGRAM_BOT_TOKEN": token,
         "TELEGRAM_CHAT_ID": chat_id,
+        "TELEGRAM_ADMIN_CHAT_ID": admin_id,
     }):
         import src.config  # noqa: F401
         import src.telegram as tg
@@ -185,6 +186,21 @@ def test_send_to_multiple_recipients():
         assert fake_req.post.call_count == 3
         sent_ids = [c[1]["json"]["chat_id"] for c in fake_req.post.call_args_list]
         assert sent_ids == ["111", "222", "333"]
+    finally:
+        _cleanup()
+
+
+@pytest.mark.parametrize("admin_id, warned", [("222", ["222"]), ("", ["111", "222"])])
+def test_warning_goes_only_to_admin_and_wishes_to_everyone(admin_id, warned):
+    """Chưa đặt người quản lý thì cảnh báo gửi cho tất cả, để vẫn có người biết bot hỏng."""
+    tg, fake_req = _reload_telegram(dry_run=False, token="mytoken", chat_id="111,222", admin_id=admin_id)
+    try:
+        tg.send_warning("bot lỗi")
+        tg.send_message("lời chúc")
+        sent = [c[1]["json"] for c in fake_req.post.call_args_list]
+        assert [p["chat_id"] for p in sent if p["text"] == "bot lỗi"] == warned
+        assert [p["chat_id"] for p in sent if p["text"] == "lời chúc"] == ["111", "222"]
+        assert not any(p["disable_notification"] for p in sent)  # cảnh báo vẫn kêu chuông
     finally:
         _cleanup()
 

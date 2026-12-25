@@ -86,7 +86,8 @@ def test_dry_run_env_parsing(val: str, expected: bool):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("var_name", [
-    "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GOOGLE_CREDENTIALS_JSON",
+    "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_ADMIN_CHAT_ID",
+    "GOOGLE_CREDENTIALS_JSON",
 ])
 def test_env_vars_are_stripped_of_trailing_newline(var_name: str):
     with patch.dict("os.environ", {var_name: "value123\n"}), patch("dotenv.load_dotenv"):

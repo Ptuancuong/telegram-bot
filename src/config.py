@@ -31,6 +31,11 @@ TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_CHAT_IDS: list[str] = [
     c.strip() for c in TELEGRAM_CHAT_ID.replace(";", ",").split(",") if c.strip()
 ]
+
+# Người quản lý bot: chỉ người này nhận cảnh báo lỗi, để không làm phiền nhân viên
+# đang dùng bot. Bỏ trống → cảnh báo gửi cho mọi người nhận.
+TELEGRAM_ADMIN_CHAT_ID: str = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+
 GOOGLE_CREDENTIALS_JSON: str = os.getenv("GOOGLE_CREDENTIALS_JSON", "").strip()
 GOOGLE_CREDENTIALS_FILE: str = os.getenv("GOOGLE_CREDENTIALS_FILE", "").strip()
 

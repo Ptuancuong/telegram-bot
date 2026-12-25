@@ -86,6 +86,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "load_sent_log", w.sent_log)
     monkeypatch.setattr(main, "append_sent_rows", w.append)
     monkeypatch.setattr(main, "send_message", w.send)
+    monkeypatch.setattr(main, "send_warning", w.send)
     monkeypatch.setattr(main.ledger, "LEDGER_FILE", str(tmp_path / "ledger.txt"))
     # Đóng băng ngày trong chính các module mà main đang dùng.
     monkeypatch.setattr(main, "today_vn", lambda: w.today)
@@ -164,6 +165,28 @@ def test_message_that_reached_one_recipient_is_not_resent(world):
     assert world.deliveries == {"Khach 01": 1}
     assert len(world.rows) == 1
     assert "…9999" in world.warnings[0]
+
+
+def test_employee_gets_wishes_but_no_warnings(world, monkeypatch):
+    """Bot lỗi đúng ngày có sinh nhật: nhân viên vẫn nhận lời chúc, chỉ người quản lý nhận cảnh báo."""
+    import src.telegram as telegram
+
+    chats = {"nhan-vien": [], "quan-ly": []}
+    monkeypatch.setattr(telegram, "DRY_RUN", False)
+    monkeypatch.setattr(telegram, "TELEGRAM_BOT_TOKEN", "fake")
+    monkeypatch.setattr(telegram, "TELEGRAM_CHAT_IDS", list(chats))
+    monkeypatch.setattr(telegram, "TELEGRAM_ADMIN_CHAT_ID", "quan-ly")
+    monkeypatch.setattr(telegram, "_post", lambda chat_id, text, silent: chats[chat_id].append(text))
+    monkeypatch.setattr(world.main, "send_message", telegram.send_message)
+    monkeypatch.setattr(world.main, "send_warning", telegram.send_warning)
+
+    world.sheet_errors = [ALWAYS]
+    for _ in range(3):
+        world.run()
+
+    wish, warning = chats["quan-ly"]
+    assert chats["nhan-vien"] == [wish]
+    assert "Khach 01" in wish and "⚠️" in warning
 
 
 def test_temporary_sheet_error_is_caught_up(world):

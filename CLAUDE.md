@@ -78,7 +78,7 @@ src/
   salutation.py  # (tuổi, giới tính) -> nhóm xưng hô (gọi khách / mình xưng)
   gemini.py      # sinh lời chúc: gọi lẻ hoặc gộp nhiều khách; lỗi -> None (template)
   messages.py    # template engine: chào + nội dung theo dịp + đuôi; random 2–3 biến thể
-  telegram.py    # sendMessage cho từng người nhận; lỗi -> DeliveryError(delivered=n)
+  telegram.py    # send_message: mọi người nhận; send_warning: người quản lý; lỗi -> DeliveryError(delivered=n)
   ledger.py      # sổ gửi trong ngày (GitHub cache), chống gửi lặp khi Sheet không ghi được
   retry.py       # call(fn): thử lại lỗi mạng/429/5xx, lỗi khác raise ngay
   main.py        # orchestrator: đọc -> quét -> render -> (gửi -> ghi log) từng tin
@@ -106,6 +106,13 @@ apps_script/daily_trigger.gs   # đồng hồ 8h: gọi workflow_dispatch của 
   - Đã có ít nhất 1 người nhận được thì coi là đã gửi. Chưa ai nhận thì không ghi, để
     lần chạy sau gửi lại.
   - Lỗi cần người dùng xử lý → `_warn_once` nhắn Telegram, mỗi vấn đề 1 lần/ngày.
+- **Ai nhận tin gì** (người dùng chốt 25/12/2026): bot nối với 2 người, một là nhân viên
+  đang dùng bot, một là người quản lý (người dùng, chỉ theo dõi chất lượng).
+  - Tin nhắc và lời chúc thật → `send_message`, cả hai cùng nhận.
+  - Cảnh báo lỗi → `send_warning`, chỉ `TELEGRAM_ADMIN_CHAT_ID` nhận.
+  - Tin thử, tin mẫu: **không bao giờ gửi cho nhân viên**. Đưa nội dung cho người dùng
+    xem trong khung chat; cần thử trên điện thoại thì job thử chỉ nạp
+    `TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}`, không nạp danh sách thật.
 - **Lịch chạy**: không thêm `schedule` vào `daily.yml`. Lịch GitHub trễ khoảng 7 giờ
   (dời mốc cũng không hết), và repo công khai 60 ngày không commit thì workflow có
   `schedule` bị tắt, kéo theo cả `workflow_dispatch`. Đừng viết step tự bật lại
@@ -132,9 +139,10 @@ apps_script/daily_trigger.gs   # đồng hồ 8h: gọi workflow_dispatch của 
 
 ## Biến môi trường (xem `.env.example`)
 
-`SHEET_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GOOGLE_CREDENTIALS_JSON`
-(hoặc `GOOGLE_CREDENTIALS_FILE` khi chạy local), `DRY_RUN`. Riêng `LEDGER_FILE` do
-`daily.yml` đặt, chạy local bỏ trống.
+`SHEET_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ADMIN_CHAT_ID` (bỏ trống
+→ cảnh báo gửi cho mọi người nhận), `GOOGLE_CREDENTIALS_JSON` (hoặc
+`GOOGLE_CREDENTIALS_FILE` khi chạy local), `DRY_RUN`. Riêng `LEDGER_FILE` do `daily.yml`
+đặt, chạy local bỏ trống.
 
 ## Lệnh thường dùng
 

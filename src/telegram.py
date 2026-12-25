@@ -3,7 +3,7 @@
 import requests
 
 from src import retry
-from src.config import DRY_RUN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_IDS
+from src.config import DRY_RUN, TELEGRAM_ADMIN_CHAT_ID, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_IDS
 
 _SEPARATOR = "─" * 50
 
@@ -17,27 +17,41 @@ class DeliveryError(Exception):
 
 
 def send_message(text: str, silent: bool = False) -> None:
-    """Send an HTML-formatted message to every configured Telegram chat.
+    """Tin nhắc và lời chúc: gửi cho mọi chat_id trong TELEGRAM_CHAT_IDS.
 
-    Gửi cùng một tin cho từng chat_id trong TELEGRAM_CHAT_IDS (một hoặc nhiều
-    người nhận). In DRY_RUN mode, prints to stdout instead. `silent`: tin vẫn tới
-    nhưng điện thoại không kêu chuông.
+    `silent`: tin vẫn tới nhưng điện thoại không kêu chuông.
+    """
+    _send(TELEGRAM_CHAT_IDS, text, silent)
+
+
+def send_warning(text: str) -> None:
+    """Cảnh báo lỗi: chỉ gửi cho người quản lý bot.
+
+    Chưa đặt TELEGRAM_ADMIN_CHAT_ID thì gửi cho mọi người nhận, để vẫn có người biết
+    bot hỏng.
+    """
+    chat_ids = [TELEGRAM_ADMIN_CHAT_ID] if TELEGRAM_ADMIN_CHAT_ID else TELEGRAM_CHAT_IDS
+    _send(chat_ids, text, silent=False)
+
+
+def _send(chat_ids: list[str], text: str, silent: bool) -> None:
+    """Send an HTML-formatted message to each chat. In DRY_RUN mode, prints instead.
 
     Lỗi ở một người nhận không chặn những người còn lại; thử hết rồi mới raise
     DeliveryError. Caller xem `delivered`: đã có người nhận thì không gửi lại.
     """
     if DRY_RUN:
-        recipients = ", ".join(TELEGRAM_CHAT_IDS) or "(chưa cấu hình)"
+        recipients = ", ".join(chat_ids) or "(chưa cấu hình)"
         print(f"[DRY_RUN] Telegram → {recipients}:\n{text}\n{_SEPARATOR}")
         return
 
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_IDS:
+    if not TELEGRAM_BOT_TOKEN or not chat_ids:
         raise ValueError(
             "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set to send messages."
         )
 
     failures = []
-    for chat_id in TELEGRAM_CHAT_IDS:
+    for chat_id in chat_ids:
         try:
             retry.call(lambda: _post(chat_id, text, silent))
         except Exception as exc:
@@ -45,7 +59,7 @@ def send_message(text: str, silent: bool = False) -> None:
     if failures:
         raise DeliveryError(
             "Telegram không gửi được cho " + ", ".join(failures),
-            delivered=len(TELEGRAM_CHAT_IDS) - len(failures),
+            delivered=len(chat_ids) - len(failures),
         )
 
 
